@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Flujo Local XML-Excel</title>
+<style>
+  body {
+    font-family: "Poppins", sans-serif;
+    background-color: #f9fbff;
+    margin: 0;
+    padding: 40px;
+    color: #333;
+  }
+
+  h1 {
+    text-align: center;
+    color: #004466;
+    margin-bottom: 40px;
+  }
+
+  .flow-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+  }
+
+  .step {
+    position: relative;
+    background-color: #c0c0c0;
+    color: white;
+    padding: 20px 30px;
+    border-radius: 10px;
+    font-weight: bold;
+    min-width: 130px;
+    text-align: center;
+    font-size: 13px;
+    box-shadow: 2px 4px 10px rgba(0,0,0,0.15);
+    transition: background-color 0.3s ease, transform 0.3s ease;
+  }
+
+  .active { background-color: #f0ad4e !important; transform: scale(1.05); }
+  .done { background-color: #28a745 !important; transform: scale(1); }
+  .pulse { background-color: #17a2b8 !important; transform: scale(1.1); }
+
+  .arrow { font-size: 22px; color: #555; }
+
+  .counter {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    background: red;
+    color: white;
+    border-radius: 50%;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: bold;
+    box-shadow: 0 0 3px rgba(0,0,0,0.3);
+  }
+
+  .container {
+    background: #fff;
+    padding: 30px;
+    border-radius: 10px;
+    text-align: center;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    margin-bottom: 90px;
+    max-width: 40%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  button {
+    background: #007bff;
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  button:disabled {
+    background: #999;
+    cursor: not-allowed;
+  }
+  button:hover:not(:disabled) { background: #0056b3; }
+
+  input[type="file"]:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+</style>
+</head>
+<body>
+
+<h1>📂 Flujo de Procesamiento Local-excel de Facturas XML</h1>
+
+<div class="container">
+  <h2>Subir Facturas XML</h2>
+  <input type="file" id="files" multiple accept=".xml"><br><br>
+  <button id="upload">🚀 Enviar al flujo n8n</button>
+</div>
+
+<div class="flow-container">
+  <div class="step" id="step1">1️⃣ Carga de Archivos <span class="counter" id="count1">0</span></div>
+  <div class="arrow">➡️</div>
+  <div class="step" id="step2">2️⃣ Filtrado .xml <span class="counter" id="count2">0</span></div>
+  <div class="arrow">➡️</div>
+  <div class="step" id="step3">3️⃣ Procesamiento XML <span class="counter" id="count3">0</span></div>
+  <div class="arrow">➡️</div>
+  <div class="step" id="step4">4️⃣ Calculo de valores XML <span class="counter" id="count4">0</span></div>
+  <div class="arrow">➡️</div>
+  <div class="step" id="step5">✅ Completados <span class="counter" id="count5">0</span></div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const filesInput = document.getElementById("files");
+  const uploadButton = document.getElementById("upload");
+  const contadores = {1:0,2:0,3:0,4:0,5:0};
+  const steps = {
+    1: document.getElementById("step1"),
+    2: document.getElementById("step2"),
+    3: document.getElementById("step3"),
+    4: document.getElementById("step4"),
+    5: document.getElementById("step5"),
+  };
+
+  // 🔁 Resetear contadores y colores
+  function resetContadores() {
+    Object.keys(contadores).forEach(k => contadores[k] = 0);
+    document.querySelectorAll('.counter').forEach(el => el.textContent = '0');
+    document.querySelectorAll('.step').forEach(step => {
+      step.classList.remove('active', 'done', 'pulse');
+      step.style.backgroundColor = '#c0c0c0';
+    });
+    console.log("🔁 Contadores y colores reiniciados.");
+  }
+
+  // 🎯 Cuando se seleccionan nuevos archivos
+  filesInput.addEventListener("change", () => {
+    resetContadores();
+    document.getElementById("count1").textContent = filesInput.files.length;
+    steps[1].classList.add('active');
+  });
+
+  // 🚀 Enviar archivos a n8n
+  uploadButton.addEventListener("click", async () => {
+    const files = filesInput.files;
+    if (files.length === 0) return alert("Selecciona al menos un archivo XML");
+
+    // Deshabilitar controles durante el flujo
+    uploadButton.disabled = true;
+    filesInput.disabled = true;
+
+    steps[1].classList.remove('active');
+    steps[1].classList.add('done');
+
+    try {
+      const formData = new FormData();
+      for (let i = 0; i < files.length; i++) {
+        formData.append("data", files[i]);
+      }
+
+      await fetch("http://localhost:5501/reset", { method: "POST" });
+      const response = await fetch("http://localhost:5678/webhook/facturaslocal", {
+        method: "POST",
+        body: formData
+      });
+
+      if (!response.ok) {
+        throw new Error("Respuesta no válida de n8n");
+      }
+
+      // ✅ Leer el archivo XLS binario
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+
+      // Crear y descargar el archivo automáticamente
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "facturas.xls";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      alert("✅ Archivo XLS descargado correctamente.");
+
+      // Rehabilitar los controles
+      uploadButton.disabled = false;
+      filesInput.disabled = false;
+      filesInput.value = "";
+
+
+      /*const result = await resp.json();
+      alert(result.mensaje || "Archivos enviados correctamente a n8n.");*/
+    } catch (err) {
+      console.error("❌ Error enviando archivos:", err);
+      mostrarErrorFlotante("No se pudo conectar con n8n.");
+
+
+      resetContadores();
+      uploadButton.disabled = false;
+      filesInput.disabled = false;
+      filesInput.value = ""; // limpia selección de archivos
+      console.log("⚠️ Error detectado: interfaz reiniciada.");
+      return;
+    }
+  });
+
+  // 📡 Escuchar eventos SSE
+  const source = new EventSource("http://localhost:5501/events");
+
+  source.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    console.log("📨 Evento recibido:", data);
+
+    if (data.estado === "fail") {
+      mostrarErrorFlotante(`Error en ${data.paso}: ${data.mensaje}`);
+      resetContadores();
+      uploadButton.disabled = false;
+      filesInput.disabled = false;
+      filesInput.value = ""; // limpia selección de archivos
+      console.log("⚠️ Error detectado: interfaz reiniciada.");
+      return;
+    }
+
+    if (data.estado === "ok") {
+      switch (data.paso) {
+        case "IF XML":
+          activarPaso(2);
+          contadores[2]++;
+          document.getElementById("count2").textContent = contadores[2];
+          break;
+
+        case "Lista xml":
+          completarPaso(2);
+          activarPaso(3);
+          contadores[3]++;
+          document.getElementById("count3").textContent = contadores[3];
+          animarIncremento(steps[3]);
+          break;
+
+        case "Sheet en drive":
+          completarPaso(3);
+          activarPaso(4);
+          contadores[4]++;
+          document.getElementById("count4").textContent = contadores[4];
+          animarIncremento(steps[4]);
+          break;
+
+        case "Completado":
+          completarPaso(4);
+          completarPaso(5);
+          document.getElementById("count5").textContent = contadores[4];
+          // ✅ Rehabilitar los controles y resetear después de unos segundos
+          setTimeout(() => {
+            resetContadores();
+            uploadButton.disabled = false;
+            filesInput.disabled = false;
+            filesInput.value = "";
+            console.log("🔁 Flujo completado y listo para nueva carga.");
+          }, 2500);
+          break;
+      }
+    }
+  };
+
+  source.onerror = (err) => console.error("❌ Error SSE:", err);
+
+  // 🔹 Activar paso (amarillo)
+  function activarPaso(num) {
+    Object.values(steps).forEach(s => s.classList.remove('active'));
+    if (steps[num]) steps[num].classList.add('active');
+  }
+
+  // 🔹 Completar paso (verde)
+  function completarPaso(num) {
+    if (steps[num]) {
+      steps[num].classList.remove('active', 'pulse');
+      steps[num].classList.add('done');
+    }
+  }
+
+  // 💡 Animar paso cuando se incrementa contador
+  function animarIncremento(stepEl) {
+    if (!stepEl) return;
+    stepEl.classList.add('pulse');
+    setTimeout(() => stepEl.classList.remove('pulse'), 400);
+  }
+
+  // ⚠️ Mostrar errores flotantes
+  function mostrarErrorFlotante(msg) {
+    const box = document.createElement("div");
+    box.textContent = "⚠️ " + msg;
+    box.style.position = "fixed";
+    box.style.bottom = "20px";
+    box.style.right = "20px";
+    box.style.background = "#ff4d4f";
+    box.style.color = "white";
+    box.style.padding = "12px";
+    box.style.borderRadius = "6px";
+    box.style.boxShadow = "0 2px 6px rgba(0,0,0,0.3)";
+    box.style.zIndex = 9999;
+    document.body.appendChild(box);
+    setTimeout(() => box.remove(), 8000);
+  }
+});
+</script>
+</body>
+</html>

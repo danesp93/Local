@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Flujo Drive → Google Sheets</title>
+<style>
+  body { font-family: "Poppins", sans-serif; background-color: #f9fbff; margin: 0; padding: 40px; color: #333; }
+  h1 { text-align: center; color: #004466; margin-bottom: 40px; }
+
+  .flow-container { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 20px; }
+
+  .step {
+    position: relative;
+    background-color: #c0c0c0;
+    color: white;
+    padding: 20px 30px;
+    border-radius: 10px;
+    font-weight: bold;
+    min-width: 140px;
+    text-align: center;
+    font-size: 13px;
+    box-shadow: 2px 4px 10px rgba(0,0,0,0.15);
+    transition: background-color 0.5s ease, transform 0.3s ease;
+  }
+
+  .pulse { background-color: #17a2b8 !important; transform: scale(1.1); }
+  .active { background-color: #f0ad4e !important; transform: scale(1.05); }
+  .done { background-color: #28a745 !important; transform: scale(1); }
+  .error { background-color: #dc3545 !important; transform: scale(1.05); }
+
+  .arrow { font-size: 22px; color: #555; }
+
+  .counter {
+    position: absolute; top: -8px; right: -8px;
+    background: red; color: white;
+    border-radius: 50%; padding: 4px 8px;
+    font-size: 11px; font-weight: bold;
+    box-shadow: 0 0 3px rgba(0,0,0,0.3);
+  }
+
+  .container {
+    background: #fff; padding: 30px; border-radius: 10px;
+    text-align: center; box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    margin-bottom: 90px; max-width: 50%;
+    margin-left: auto; margin-right: auto;
+  }
+
+  button {
+    background: #007bff; color: white; border: none;
+    padding: 10px 20px; border-radius: 5px; cursor: pointer;
+  }
+  button:disabled { background: #999; cursor: not-allowed; }
+  button:hover:not(:disabled) { background: #0056b3; }
+</style>
+</head>
+<body>
+
+<h1>📂 Flujo Drive → Google Sheets</h1>
+
+<div class="container">
+  <button id="start">🚀 Ejecutar Flujo</button>
+</div>
+
+<div class="flow-container">
+  <div class="step" id="step1">1️⃣ Filtrado XML <span class="counter" id="count1">0</span></div>
+  <div class="arrow">➡️</div>
+  <div class="step" id="step2">2️⃣ Procesamiento XML <span class="counter" id="count2">0</span></div>
+  <div class="arrow">➡️</div>
+  <div class="step" id="step3">3️⃣ Registro en Sheets <span class="counter" id="count3">0</span></div>
+  <div class="arrow">➡️</div>
+  <div class="step" id="step4">4️⃣ Eliminación en Drive <span class="counter" id="count4">0</span></div>
+  <div class="arrow">➡️</div>
+  <div class="step" id="step5">✅ Completado <span class="counter" id="count5">0</span></div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const startBtn = document.getElementById("start");
+  const steps = [1,2,3,4,5].reduce((acc, i) => { acc[i] = document.getElementById(`step${i}`); return acc; }, {});
+  const counters = [1,2,3,4,5].reduce((acc, i) => { acc[i] = document.getElementById(`count${i}`); return acc; }, {});
+  const contadores = {1:0,2:0,3:0,4:0,5:0};
+
+  // Variables de control
+  let errorMostrado = false;    // Evita alert duplicado
+  let flujoYaInicio = false;    // Marca que el flujo pasó al procesamiento (paso 2)
+  let runActive = false;        // <-- NUEVO: indica una ejecución activa (desde Start hasta Completado)
+
+  // 🔁 Reset total
+  function resetContadores() {
+    Object.keys(contadores).forEach(k => contadores[k] = 0);
+    document.querySelectorAll('.counter').forEach(el => el.textContent = '0');
+    document.querySelectorAll('.step').forEach(step => {
+      step.classList.remove('pulse','active','done','error');
+      step.style.backgroundColor = '#c0c0c0';
+    });
+  }
+
+  function cambiarColorPaso(num, estado) {
+    const el = steps[num];
+    if (!el) return;
+    el.classList.remove('pulse','active','done','error');
+    el.classList.add(estado);
+  }
+
+  function animarSecuencia(num) {
+    cambiarColorPaso(num, 'pulse');
+    setTimeout(() => cambiarColorPaso(num, 'active'), 600);
+  }
+
+  function marcarPreviosVerdes(num) {
+    for (let i = 1; i < num; i++) cambiarColorPaso(i, 'done');
+  }
+
+  function mostrarError(msg) {
+    const box = document.createElement("div");
+    box.textContent = msg;
+    Object.assign(box.style, {
+      position: "fixed",
+      bottom: "20px",
+      right: "20px",
+      background: "#ff4d4f",
+      color: "white",
+      padding: "12px",
+      borderRadius: "6px",
+      boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
+      zIndex: 9999
+    });
+    document.body.appendChild(box);
+    setTimeout(() => box.remove(), 10000);
+  }
+
+  // 🚀 Iniciar flujo
+  startBtn.addEventListener("click", async () => {
+    startBtn.disabled = true;
+    resetContadores();
+
+    // Preparar ejecución
+    errorMostrado = false;
+    flujoYaInicio = false;
+    runActive = true; // <-- Marca ejecución activa hasta recibir "Completado"
+
+    try {
+      const resp = await fetch("http://localhost:5678/webhook/drive-sheet", { method: "POST" });
+      const result = await resp.json().catch(() => ({}));
+      if (result?.mensaje) alert(result.mensaje);
+    } catch {
+      mostrarError("❌ No se pudo conectar con n8n.");
+      startBtn.disabled = false;
+      runActive = false; // si falla al iniciar, cancelar la ejecución
+    }
+  });
+
+  // 📡 SSE
+  const source = new EventSource("http://localhost:5501/events");
+
+  source.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    console.log("📨 Evento recibido:", data);
+
+    // Manejo de error general
+    if (data.estado === "fail") {
+      mostrarError(`Error en ${data.paso}: ${data.mensaje || "Desconocido"}`);
+      startBtn.disabled = false;
+      runActive = false;
+      return;
+    }
+
+    if (data.estado === "ok") {
+      switch (data.paso) {
+
+        /* ------------------------------------
+         * 1️⃣ IF XML — VALIDACIÓN INTELIGENTE
+         * ------------------------------------ */
+        case "IF XML":
+          // Si no hay ejecución activa — ignorar (evita IF tardíos al final)
+          if (!runActive) {
+            console.log("⏩ Ignorado IF XML porque no hay ejecución activa");
+            return;
+          }
+
+          counters[1].textContent = data.conteo ?? 0;
+
+          // Si el flujo ya empezó (paso 2), ignoramos IF XML tardíos
+          if (flujoYaInicio) {
+            console.log("⏩ IF XML ignorado porque ya inició procesamiento");
+            return;
+          }
+
+          // ⛔ No hay archivos (valor según tu servidor/n8n)
+          // Ajusta la condición a lo que realmente recibe: "No hay", "True", 0, etc.
+          if (data.conteo === "No hay" || data.mensaje === "True" || Number(data.conteo) === 0) {
+
+            if (!errorMostrado) {
+              errorMostrado = true;
+              cambiarColorPaso(1, "error");
+              // preferimos mostrar la notificación en DOM en vez de alert (menos intrusivo)
+              // pero si quieres mantener alert, lo dejamos:
+              alert("⚠️ No se encontraron archivos XML para procesar.");
+              counters[1].textContent = "0";
+              startBtn.disabled = false;
+              runActive = false; // cancelar ejecución porque no hay archivos
+            }
+
+            return;
+          }
+
+          // Hay XML: seguir flujo normal
+          animarSecuencia(1);
+        break;
+
+        /* ------------------------------------
+         * 2️⃣ PROCESAMIENTO XML
+         * ------------------------------------ */
+        case "Procesamiento XML":
+          flujoYaInicio = true; // 🔥 Marca que el flujo sí tuvo XML y comenzó procesamiento
+          
+          marcarPreviosVerdes(2);
+          contadores[2]++;
+          counters[2].textContent = contadores[2];
+          animarSecuencia(2);
+        break;
+
+        /* ------------------------------------ */
+        case "Sheet en drive":
+          marcarPreviosVerdes(3);
+          contadores[3]++;
+          counters[3].textContent = contadores[3];
+          animarSecuencia(3);
+        break;
+
+        case "Eliminado en drive":
+          marcarPreviosVerdes(4);
+          contadores[4]++;
+          counters[4].textContent = contadores[4];
+          animarSecuencia(4);
+        break;
+
+        case "Completado":
+          marcarPreviosVerdes(5);
+          Object.keys(steps).forEach(num => cambiarColorPaso(num, 'done'));
+          contadores[5]++;
+          counters[5].textContent = contadores[5];
+
+          // Fin de ejecución: no aceptar IF XML hasta un nuevo Start
+          startBtn.disabled = false;
+          errorMostrado = false;
+          flujoYaInicio = false;
+          runActive = false; // <-- importante: ahora ignoramos IFs posteriores
+        break;
+      }
+    }
+  };
+
+  // Opcional: manejar errores de conexión SSE (reconexiones)
+  source.onerror = (err) => {
+    console.warn("SSE error:", err);
+    // No forzamos cambios de estado aquí, solo avisamos en consola
+  };
+});
+</script>
+</body>
+</html>
